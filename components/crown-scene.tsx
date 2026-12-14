@@ -2,7 +2,7 @@
 
 import { Billboard, CameraControls, Environment, Lightformer, PerspectiveCamera, Sparkles, useGLTF } from "@react-three/drei";
 import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { imperialCrown, type Hotspot } from "@/exhibits/imperial-crown";
 import { daisTop, treasuryObjects, type TreasuryObject } from "@/exhibits/treasury-objects";
@@ -70,6 +70,7 @@ function ObjectModel({ item, height, xray, exploded, maxWidth }: { item: Treasur
     planes: [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)],
   })), [scene, hasBands]);
   const group = useRef<THREE.Group>(null);
+  const worldPosition = useMemo(() => new THREE.Vector3(), []);
   const separation = exploded ?? 0;
   const split = separation > 0.001;
 
@@ -78,7 +79,8 @@ function ObjectModel({ item, height, xray, exploded, maxWidth }: { item: Treasur
     bands.forEach((band) => styleModel(band.object, xray, item, band.planes));
   }, [whole, bands, xray, item]);
   useFrame(() => {
-    const baseY = group.current?.getWorldPosition(new THREE.Vector3()).y ?? 0;
+    if (!bands.length) return;
+    const baseY = group.current?.getWorldPosition(worldPosition).y ?? 0;
     bands.forEach((band, index) => {
       const shift = separation * height * 0.18 * index;
       band.planes[0].constant = -(baseY + shift + (index * height) / BANDS - (index === 0 ? 1 : 0));
@@ -98,7 +100,8 @@ function ObjectModel({ item, height, xray, exploded, maxWidth }: { item: Treasur
   );
 }
 
-function FeaturedObject({ item, exploded, xray, onSelect }: Pick<Props, "exploded" | "xray" | "onSelect"> & { item: TreasuryObject }) {
+function FeaturedObject({ item, exploded, xray, onSelect, onReady }: Pick<Props, "exploded" | "xray" | "onSelect"> & { item: TreasuryObject; onReady: () => void }) {
+  useEffect(() => { onReady(); }, [onReady]);
   const nearest = (point: THREE.Vector3) => item.hotspots.reduce((best, spot) =>
     point.distanceTo(new THREE.Vector3(...spot.position)) < point.distanceTo(new THREE.Vector3(...best.position)) ? spot : best);
   return (
@@ -393,17 +396,17 @@ function DaisMarkings() {
   );
 }
 
-function DisplayObject({ item, featured, xray, onSelect }: { item: TreasuryObject; featured: boolean; xray: boolean; onSelect: Props["onFeature"] }) {
+function DisplayObject({ item, featured, xray, onSelect, loadModel }: { item: TreasuryObject; featured: boolean; xray: boolean; onSelect: Props["onFeature"]; loadModel: boolean }) {
   return (
     <group position={[item.casePosition[0], -0.57, item.casePosition[2]]}>
       <mesh position={[0, 0.5, 0]}><cylinderGeometry args={[0.57, 0.66, 1, 8]} /><meshStandardMaterial color="#38443b" roughness={0.8} /></mesh>
       <mesh position={[0, 1.02, 0]}><cylinderGeometry args={[0.62, 0.62, 0.06, 8]} /><meshStandardMaterial color="#8b8064" metalness={0.65} roughness={0.4} /></mesh>
-      {!featured && (
+      {!featured && loadModel && <Suspense fallback={null}>
         <group position={[0, 1.05, 0]} onClick={(event) => { event.stopPropagation(); onSelect(item.id); }} onPointerOver={(event) => { event.stopPropagation(); document.body.style.cursor = "pointer"; }} onPointerOut={() => { document.body.style.cursor = ""; }}>
           <ObjectModel item={item} height={1.15} maxWidth={1.04} xray={xray} />
           <mesh position={[0, 0.58, 0]}><boxGeometry args={[1.1, 1.25, 1.1]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} /></mesh>
         </group>
-      )}
+      </Suspense>}
       <mesh position={[0, 1.72, 0]} raycast={() => null}><boxGeometry args={[1.3, 1.4, 1.3]} /><meshPhysicalMaterial color="#c8d3c4" transparent opacity={0.08} roughness={0.15} depthWrite={false} /></mesh>
       <mesh position={[0, 2.44, 0]}><boxGeometry args={[1.34, 0.045, 1.34]} /><meshStandardMaterial color="#81765e" metalness={0.75} roughness={0.35} /></mesh>
       {[-0.63, 0.63].flatMap((x) => [-0.63, 0.63].map((z) => (
@@ -414,7 +417,7 @@ function DisplayObject({ item, featured, xray, onSelect }: { item: TreasuryObjec
   );
 }
 
-function Treasury({ featured, xray, onFeature }: { featured: TreasuryObject | null; xray: boolean; onFeature: Props["onFeature"] }) {
+const Treasury = memo(function Treasury({ featured, xray, onFeature, loadModels }: { featured: TreasuryObject | null; xray: boolean; onFeature: Props["onFeature"]; loadModels: boolean }) {
   const archCurve = useMemo(() => new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.7, 0, 0),
     new THREE.Vector3(-0.7, 3.2, 0),
@@ -489,10 +492,10 @@ function Treasury({ featured, xray, onFeature }: { featured: TreasuryObject | nu
         <meshStandardMaterial color="#99865f" metalness={0.8} roughness={0.32} />
       </mesh>
       <DaisMarkings />
-      {treasuryObjects.map((item) => <Suspense key={item.id} fallback={null}><DisplayObject item={item} featured={featured?.id === item.id} xray={xray} onSelect={onFeature} /></Suspense>)}
+      {treasuryObjects.map((item) => <DisplayObject key={item.id} item={item} featured={featured?.id === item.id} xray={xray} onSelect={onFeature} loadModel={loadModels} />)}
     </group>
   );
-}
+});
 
 function PointerLight() {
   const light = useRef<THREE.PointLight>(null);
@@ -507,6 +510,9 @@ function PointerLight() {
 }
 
 export default function CrownScene(props: Props) {
+  const [loadModels, setLoadModels] = useState(props.featured === null);
+  const onFeaturedReady = useCallback(() => setLoadModels(true), []);
+
   return (
     <Canvas camera={{ position: [4.1, 2.7, 5.7], fov: 42 }} dpr={[1, 1.5]} onPointerMissed={() => props.onSelect(null)} gl={{ antialias: true }} onCreated={({ gl }) => { gl.localClippingEnabled = true; }}>
       <Suspense fallback={null}>
@@ -518,7 +524,7 @@ export default function CrownScene(props: Props) {
         <pointLight position={[0, 4, -4]} intensity={props.penlight ? 0 : 16} color="#baad87" />
         {props.featured?.id === "crystal-skull" && !props.penlight && <pointLight position={[-2, 3, 2]} intensity={26} distance={8} color="#98ebee" />}
         {props.penlight && <PointerLight />}
-        <Treasury featured={props.featured} xray={props.xray} onFeature={props.onFeature} />
+        <Treasury featured={props.featured} xray={props.xray} onFeature={props.onFeature} loadModels={loadModels} />
         <Environment resolution={128} environmentIntensity={props.penlight ? 0.1 : 0.8}>
           <Lightformer intensity={3} position={[0, 5, 2]} scale={[5, 3, 1]} />
           <Lightformer intensity={2} position={[-5, 2, 1]} rotation={[0, Math.PI / 2, 0]} scale={[4, 3, 1]} />
@@ -526,7 +532,7 @@ export default function CrownScene(props: Props) {
         </Environment>
         <ExhibitArrival key={props.featured?.id ?? "crown"}>
           {props.featured
-            ? <Suspense fallback={null}><FeaturedObject item={props.featured} exploded={props.exploded} xray={props.xray} onSelect={props.onSelect} /></Suspense>
+            ? <Suspense fallback={null}><FeaturedObject item={props.featured} exploded={props.exploded} xray={props.xray} onSelect={props.onSelect} onReady={onFeaturedReady} /></Suspense>
             : <Crown {...props} />}
           <HotspotMarkers {...props} hotspots={props.featured?.hotspots ?? imperialCrown.hotspots} />
         </ExhibitArrival>
