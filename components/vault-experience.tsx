@@ -1,16 +1,17 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { ArrowDownRight, ArrowLeft, ArrowRight, AudioLines, Crosshair, Layers3, Lightbulb, Pause, Play, RotateCcw, ScanLine, X } from "lucide-react";
+import { ArrowDownRight, ArrowLeft, ArrowRight, Layers3, Lightbulb, Pause, Play, RotateCcw, ScanLine, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { centerpiece, treasuryObjects } from "@/exhibits/treasury-objects";
 
 const CrownScene = dynamic(() => import("./crown-scene"), {
   ssr: false,
-  loading: () => <div className="scene-loading">Preparing the exhibit <span>01 / 01</span></div>,
+  loading: () => <div className="scene-loading">Preparing the vault <span>THE SOVEREIGN VAULT</span></div>,
 });
 
+const collection = [centerpiece, ...treasuryObjects];
 const initialSeparation = 0.3;
 const motionQuery = "(prefers-reduced-motion: reduce)";
 const subscribeToMotion = (onChange: () => void) => {
@@ -35,9 +36,11 @@ export default function VaultExperience() {
   const [tour, setTour] = useState(false);
   const [xray, setXray] = useState(false);
   const [help, setHelp] = useState(false);
-  const [panel, setPanel] = useState<"details" | "collection">("details");
+  const [panel, setPanel] = useState<"details" | "collection" | null>(null);
+  const [instrumentOpen, setInstrumentOpen] = useState(false);
   const [cameraRevision, setCameraRevision] = useState(0);
   const featured = treasuryObjects.find((item) => item.id === featuredId) ?? centerpiece;
+  const featuredIndex = collection.findIndex((item) => item.id === featured.id);
   const hotspots = featured.hotspots;
   const total = String(hotspots.length).padStart(2, "0");
   const selected = hotspots.find((item) => item.id === selectedId) ?? null;
@@ -63,7 +66,7 @@ export default function VaultExperience() {
     setTour(false);
     setExploded(0);
     anatomyPhase.current = 0;
-    setPanel("details");
+    setPanel(null);
     setCameraRevision((revision) => revision + 1);
   }, []);
 
@@ -72,24 +75,21 @@ export default function VaultExperience() {
     setSelectedId(null);
     setHoveredId(null);
     setTour(false);
-    setPanel("details");
+    setPanel(null);
     setCameraRevision((revision) => revision + 1);
   }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        document.body.style.cursor = "";
-        setSelectedId(null);
-        setTour(false);
+        overview();
         setHelp(false);
-        setHoveredId(null);
-        setCameraRevision((revision) => revision + 1);
+        setInstrumentOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [overview]);
 
   useEffect(() => {
     if (!tour) return;
@@ -124,7 +124,7 @@ export default function VaultExperience() {
   }, [anatomy, anatomyPlaying]);
 
   useEffect(() => {
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const motion = window.matchMedia(motionQuery);
     const onChange = (event: MediaQueryListEvent) => {
       if (event.matches) setPlayOverride(false);
     };
@@ -144,123 +144,129 @@ export default function VaultExperience() {
     }
   };
 
+  const moveExhibit = (direction: number) => {
+    const item = collection[(featuredIndex + direction + collection.length) % collection.length];
+    feature(item.id === centerpiece.id ? null : item.id);
+  };
+
   return (
     <main className="vault">
       <div className="scene" aria-label="Interactive three-dimensional treasury">
         <CrownScene selected={selected} featured={featured} hoveredId={hoveredId} cameraRevision={cameraRevision} onSelect={select} onFeature={feature} onHover={setHoveredId} exploded={exploded} penlight={penlight} xray={xray} />
       </div>
+
       <header className="topbar">
         <Link className="brand" href="/" aria-label="The Sovereign Vault home">
           <span className="brand-mark">SV<span>.</span></span>
-          <span className="brand-name">The Sovereign Vault<small>AN OBJECT STUDY</small></span>
+          <span className="brand-name">The Sovereign Vault<small>AN INTERACTIVE EXHIBITION</small></span>
         </Link>
-        <div className="top-center">THE COLLECTION <span>/</span> EXHIBITION 01</div>
-        <button className="help-button" onClick={() => setHelp(!help)} aria-label="Show exploration help" aria-expanded={help}>
-          <span>VISITOR NOTES</span><span className="help-symbol">?</span>
-        </button>
+        <div className="top-actions">
+          <button className="help-button" onClick={() => setHelp(!help)} aria-label="Show exploration help" aria-expanded={help}>?</button>
+          <button className="collection-button" onClick={() => { setPanel(panel === "collection" ? null : "collection"); setHelp(false); }} aria-expanded={panel === "collection"} aria-controls={panel === "collection" ? "exhibition-panel" : undefined}>
+            Collection <span>11</span>
+          </button>
+        </div>
       </header>
 
       <section className="experience" aria-label={`${featured.name} exhibit`}>
-        <div className="hero-copy">
-          <div className="eyebrow"><span>{featured.category}</span><span>NO. {featuredId ? String(treasuryObjects.findIndex((item) => item.id === featuredId) + 2).padStart(2, "0") : "01"}</span></div>
-          <div className="hero-kicker">THE SOVEREIGN VAULT <span>—</span> OBJECT STUDIES</div>
-          <h1>{featured.name}<span>.</span></h1>
-          <p className="hero-description">{featured.description}</p>
-          <button className="primary-button" onClick={() => select(featured.hotspots[0].id)}>
-            Begin with {featured.hotspots[0].shortName.toLowerCase()} <ArrowRight size={16} strokeWidth={1.4} />
-          </button>
-          <div className="hero-note"><span>3D MODEL · CC0</span><a href={featured.source} target="_blank" rel="noreferrer">{featured.credit.replace("3D model by ", "")}</a></div>
+        <div className="object-label">
+          <div className="label-index"><span>THE COLLECTION</span><span>{String(featuredIndex + 1).padStart(2, "0")} / 11</span></div>
+          <h1>{featured.name}</h1>
+          <div className="label-actions">
+            <button className="details-button" onClick={() => { setPanel(panel === "details" ? null : "details"); setHelp(false); }} aria-expanded={panel === "details"} aria-controls={panel === "details" ? "exhibition-panel" : undefined}>
+              Explore details <ArrowDownRight size={15} />
+            </button>
+            <div className="exhibit-navigation">
+              <button onClick={() => moveExhibit(-1)} aria-label="Previous object"><ArrowLeft size={16} /></button>
+              <button onClick={() => moveExhibit(1)} aria-label="Next object"><ArrowRight size={16} /></button>
+            </div>
+          </div>
         </div>
 
-        <div className="scene-window" aria-hidden="true" />
         <div className="scene-caption" aria-live="polite">
-          {hovered ? <><Crosshair size={14} /> {hovered.shortName}</> : selected ? <><Crosshair size={14} /> {selected.shortName} <span>/</span> Drag to orbit</> : <><Crosshair size={14} /> Select a marker <span>/</span> Drag to orbit</>}
+          {hovered ? hovered.shortName : selected ? selected.shortName : "DRAG TO ORBIT  /  SELECT TO EXPLORE"}
         </div>
 
-        <aside className={`detail-panel ${selected ? "is-selected" : ""}`}>
-          <div className="panel-tabs" aria-label="Explore the vault">
-            <button type="button" className={panel === "details" ? "active" : ""} aria-pressed={panel === "details"} onClick={() => setPanel("details")}>Details <span>{total}</span></button>
-            <button type="button" className={panel === "collection" ? "active" : ""} aria-pressed={panel === "collection"} onClick={() => setPanel("collection")}>Collection <span>{String(treasuryObjects.length + 1).padStart(2, "0")}</span></button>
+        {panel && <aside id="exhibition-panel" className="detail-panel" aria-label={panel === "collection" ? "Collection" : "Object details"}>
+          <div className="panel-heading">
+            <span>{panel === "collection" ? "THE COLLECTION" : `OBJECT ${String(featuredIndex + 1).padStart(2, "0")} / DETAILS`}</span>
+            <button onClick={overview} aria-label="Close panel"><X size={18} /></button>
           </div>
           {panel === "collection" ? (
-            <div className="collection-index">
-              <div className="panel-heading"><span>THE COLLECTION</span><span className="panel-count">{String(treasuryObjects.length + 1).padStart(2, "0")} OBJECTS</span></div>
-              <p className="panel-intro">In the vault</p>
-              <p className="panel-description">Choose an object to bring it to the centre.</p>
-              <div className="hotspot-list">
-                <button className={!featuredId ? "is-current" : ""} aria-current={!featuredId ? "true" : undefined} onClick={() => feature(null)}>
-                  <span className="hotspot-number">01</span><span>{centerpiece.name}</span><ArrowDownRight size={14} />
-                </button>
-                {treasuryObjects.map((item, index) => (
-                  <button key={item.id} className={item.id === featuredId ? "is-current" : ""} aria-current={item.id === featuredId ? "true" : undefined} onClick={() => feature(item.id)}>
-                    <span className="hotspot-number">{String(index + 2).padStart(2, "0")}</span><span>{item.name}</span><ArrowDownRight size={14} />
+            <>
+              <h2>In the vault</h2>
+              <div className="hotspot-list collection-list">
+                {collection.map((item, index) => (
+                  <button key={item.id} className={item.id === featured.id ? "is-current" : ""} aria-current={item.id === featured.id ? "true" : undefined} onClick={() => feature(item.id === centerpiece.id ? null : item.id)}>
+                    <span className="hotspot-number">{String(index + 1).padStart(2, "0")}</span><span>{item.name}</span><ArrowDownRight size={15} />
                   </button>
                 ))}
               </div>
-            </div>
+            </>
           ) : selected ? (
             <>
-              <div className="panel-heading"><span>OBJECT NOTES <i /> {String(selectedIndex + 1).padStart(2, "0")} / {total}</span><button aria-label="Close detail" onClick={overview}><X size={17} /></button></div>
-              <div className="detail-number">{String(selectedIndex + 1).padStart(2, "0")} <span> / {total}</span></div>
-              <p className="panel-overline">{selected.category}</p>
+              <p className="panel-overline">{String(selectedIndex + 1).padStart(2, "0")} / {total} &nbsp; · &nbsp; {selected.category}</p>
               <h2>{selected.name}</h2>
               <p className="detail-description">{selected.description}</p>
-              <div className="detail-spec"><span>DETAIL</span><strong>{selected.detail}</strong></div>
+              <p className="detail-spec">{selected.detail}</p>
               <div className="detail-navigation">
-                <button onClick={() => select(hotspots[(selectedIndex - 1 + hotspots.length) % hotspots.length].id)} aria-label="Previous detail"><ArrowLeft size={16} /><span>Previous</span></button>
-                <button onClick={() => select(hotspots[(selectedIndex + 1) % hotspots.length].id)} aria-label="Next detail"><span>Next</span><ArrowRight size={16} /></button>
+                <button onClick={() => select(hotspots[(selectedIndex - 1 + hotspots.length) % hotspots.length].id)} aria-label="Previous detail"><ArrowLeft size={16} /> Previous</button>
+                <button onClick={() => select(hotspots[(selectedIndex + 1) % hotspots.length].id)} aria-label="Next detail">Next <ArrowRight size={16} /></button>
               </div>
-              <button className="all-details" onClick={overview}>View all details</button>
-              {tour && <div className="tour-indicator"><AudioLines size={14} /> TOUR IN PROGRESS</div>}
+              <button className="text-button" onClick={() => { setSelectedId(null); setTour(false); setCameraRevision((revision) => revision + 1); }}>All details</button>
+              {tour && <p className="tour-indicator">GUIDED TOUR IN PROGRESS</p>}
             </>
           ) : (
             <>
-              <div className="panel-heading"><span>INDEX OF DETAILS</span><span className="panel-count">01 — {total}</span></div>
-              <p className="panel-intro">Look closer</p>
-              <p className="panel-description">Select a marker on the object or choose a detail below.</p>
+              <h2>{featured.name}</h2>
+              <p className="detail-description">{featured.description}</p>
               <div className="hotspot-list">
                 {hotspots.map((item, index) => (
                   <button key={item.id} onClick={() => select(item.id)} onMouseEnter={() => setHoveredId(item.id)} onMouseLeave={() => setHoveredId(null)} onFocus={() => setHoveredId(item.id)} onBlur={() => setHoveredId(null)}>
-                    <span className="hotspot-number">{String(index + 1).padStart(2, "0")}</span><span>{item.shortName}</span><ArrowDownRight size={14} />
+                    <span className="hotspot-number">{String(index + 1).padStart(2, "0")}</span><span>{item.shortName}</span><ArrowDownRight size={15} />
                   </button>
                 ))}
               </div>
+              <a className="model-credit" href={featured.source} target="_blank" rel="noreferrer">{featured.credit} ↗</a>
             </>
           )}
-          <button className="overview-button" onClick={overview}><RotateCcw size={13} /> Reset view</button>
-        </aside>
+        </aside>}
 
-        {help && <div className="help-popover"><button onClick={() => setHelp(false)} aria-label="Close help"><X size={15} /></button><span>VISITOR NOTES / 01</span><strong>Exploring the vault</strong><p>Drag to orbit and scroll to zoom. Select a marker or a detail to look closer. Use Collection to choose another object, and Reset view to return to the overview. Use the instruments at the bottom to explore lighting, structure, a guided tour, or wireframe. Press Esc to return to the overview.</p></div>}
+        {help && <div className="help-popover">
+          <button onClick={() => setHelp(false)} aria-label="Close help"><X size={16} /></button>
+          <span>VISITOR NOTES</span><strong>Move through the vault</strong>
+          <p>Drag to orbit and scroll or pinch to zoom. Select a marker or display case to explore. Use the collection to choose an object, and the instruments to study it in different ways. Press Esc to return to the overview.</p>
+        </div>}
       </section>
 
       <footer className="bottom-area" aria-label="Viewing instruments">
-        {anatomy && <div className="anatomy-control" id="anatomy-control">
-          <div className="anatomy-heading"><span>ANATOMY <i /> {anatomyPlaying ? "IN MOTION" : "PAUSED"}</span><span>02 / STUDY</span></div>
-          <label htmlFor="anatomy">SEPARATION <span>{Math.round(exploded * 100)}%</span></label>
-          <div className="anatomy-actions">
-            <input id="anatomy" type="range" min="0" max="1" step="0.01" value={exploded} aria-valuetext={`${Math.round(exploded * 100)}%`} onChange={(event) => {
-              const value = Number(event.target.value);
-              setPlayOverride(false);
-              anatomyPhase.current = Math.acos(1 - 2 * value);
-              setExploded(value);
-            }} />
-            <button type="button" onClick={() => setPlayOverride(!anatomyPlaying)} aria-label={anatomyPlaying ? "Pause animation" : "Play animation"}>{anatomyPlaying ? <Pause size={14} /> : <Play size={14} />}{anatomyPlaying ? "Pause" : "Play"}</button>
-          </div>
-        </div>}
-        <div className="bottom-line"><span>VIEWING INSTRUMENTS</span><span>EXPERIMENT WITH THE OBJECT <ArrowDownRight size={12} /></span></div>
-        <div className="dock">
-          <div className="dock-title"><span>IV</span><div>THE VIEWING ROOM<small>SELECT AN INSTRUMENT</small></div></div>
-          <button className={penlight ? "active" : ""} onClick={() => setPenlight(!penlight)} aria-pressed={penlight}><Lightbulb /><span>Pen light<small>01 / LIGHTING</small></span></button>
-          <button className={anatomy ? "active" : ""} onClick={() => {
+        {instrumentOpen && <div className="anatomy-control" id="anatomy-control">
+          <div className="anatomy-heading"><span>ANATOMY STUDY</span><button onClick={() => setInstrumentOpen(false)} aria-label="Close anatomy controls"><X size={15} /></button></div>
+          <button className="anatomy-toggle" onClick={() => {
             setAnatomy(!anatomy);
             setPlayOverride(anatomy ? false : null);
             if (anatomy) { setExploded(0); anatomyPhase.current = 0; }
-          }} aria-pressed={anatomy} aria-controls={anatomy ? "anatomy-control" : undefined}><Layers3 /><span>Anatomy<small>02 / STRUCTURE</small></span></button>
-          <button className={tour ? "active" : ""} onClick={startTour} aria-pressed={tour}><Play /><span>{tour ? "Stop tour" : "Guided tour"}<small>03 / SEQUENCE</small></span></button>
-          <button className={xray ? "active" : ""} onClick={() => setXray(!xray)} aria-pressed={xray}><ScanLine /><span>Wireframe<small>04 / STUDY</small></span></button>
-          <button className="reset-button" onClick={() => { feature(null); setExploded(initialSeparation); anatomyPhase.current = Math.acos(1 - 2 * initialSeparation); setPenlight(false); setAnatomy(true); setPlayOverride(null); setXray(false); }} aria-label="Reset exhibit" title="Reset exhibit"><RotateCcw /><span>Reset</span></button>
+          }} aria-pressed={anatomy}>{anatomy ? "Restore object" : "Separate object"}</button>
+          {anatomy && <>
+            <label htmlFor="anatomy">SEPARATION <span>{Math.round(exploded * 100)}%</span></label>
+            <div className="anatomy-actions">
+              <input id="anatomy" type="range" min="0" max="1" step="0.01" value={exploded} aria-valuetext={`${Math.round(exploded * 100)}%`} onChange={(event) => {
+                const value = Number(event.target.value);
+                setPlayOverride(false);
+                anatomyPhase.current = Math.acos(1 - 2 * value);
+                setExploded(value);
+              }} />
+              <button type="button" onClick={() => setPlayOverride(!anatomyPlaying)} aria-label={anatomyPlaying ? "Pause animation" : "Play animation"}>{anatomyPlaying ? <Pause size={14} /> : <Play size={14} />}{anatomyPlaying ? "Pause" : "Play"}</button>
+            </div>
+          </>}
+        </div>}
+        <div className="dock">
+          <button className={penlight ? "active" : ""} onClick={() => setPenlight(!penlight)} aria-pressed={penlight}><Lightbulb /><span>Light</span></button>
+          <button className={anatomy ? "active" : ""} onClick={() => setInstrumentOpen(!instrumentOpen)} aria-expanded={instrumentOpen} aria-controls={instrumentOpen ? "anatomy-control" : undefined}><Layers3 /><span>Anatomy</span></button>
+          <button className={tour ? "active" : ""} onClick={startTour} aria-pressed={tour}><Play /><span>{tour ? "Stop tour" : "Tour"}</span></button>
+          <button className={xray ? "active" : ""} onClick={() => setXray(!xray)} aria-pressed={xray}><ScanLine /><span>Wireframe</span></button>
+          <button onClick={() => { feature(null); setExploded(initialSeparation); anatomyPhase.current = Math.acos(1 - 2 * initialSeparation); setPenlight(false); setAnatomy(true); setPlayOverride(null); setXray(false); setInstrumentOpen(false); }} aria-label="Reset exhibit" title="Reset exhibit"><RotateCcw /><span>Reset</span></button>
         </div>
-        <div className="footer-meta"><span>THE SOVEREIGN VAULT</span><span>AN INTERACTIVE OBJECT STUDY</span><span>EXHIBITION 01</span></div>
       </footer>
     </main>
   );

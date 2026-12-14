@@ -349,8 +349,9 @@ function CameraRig({ selected, featured, exploded, cameraRevision }: Pick<Props,
     if (!last || last.selected !== selected || last.featured !== featured || last.cameraRevision !== cameraRevision) {
       const sourcePosition = selected?.camera ?? featured?.camera ?? [4.1, 2.7, 5.7];
       const sourceTarget = selected?.position ?? featured?.target ?? [0, 1.35, 0];
-      const position: [number, number, number] = [sourcePosition[0], sourcePosition[1] + offsetY, sourcePosition[2] + offsetZ];
-      const target: [number, number, number] = [sourceTarget[0], sourceTarget[1] + offsetY, sourceTarget[2] + offsetZ];
+      const overviewLift = !selected && featured ? featured.height * 0.12 : 0;
+      const position: [number, number, number] = [sourcePosition[0], sourcePosition[1] + offsetY + overviewLift, sourcePosition[2] + offsetZ];
+      const target: [number, number, number] = [sourceTarget[0], sourceTarget[1] + offsetY + overviewLift, sourceTarget[2] + offsetZ];
       void controls.current.setLookAt(...position, ...target, !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     } else if (selected) {
       const target = controls.current.getTarget(new THREE.Vector3());
@@ -396,7 +397,47 @@ function DaisMarkings() {
   );
 }
 
-function DisplayObject({ item, featured, xray, onSelect, loadModel }: { item: TreasuryObject; featured: boolean; xray: boolean; onSelect: Props["onFeature"]; loadModel: boolean }) {
+function CasePlaque({ item, index, onSelect }: { item: TreasuryObject; index: number; onSelect: Props["onFeature"] }) {
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 192;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Unable to create exhibit label");
+    context.fillStyle = "#202a22";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.strokeStyle = "#a5936b";
+    context.strokeRect(5, 5, 502, 182);
+    context.fillStyle = "#b9a67d";
+    context.font = "22px monospace";
+    context.fillText(String(index + 2).padStart(2, "0"), 27, 58);
+    context.font = "18px monospace";
+    context.fillText("THE SOVEREIGN VAULT", 85, 58);
+    context.fillStyle = "#e7e0cc";
+    context.font = "36px Georgia, serif";
+    context.fillText(item.name, 27, 125, 458);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    return map;
+  }, [index, item.name]);
+
+  useEffect(() => () => texture.dispose(), [texture]);
+
+  return (
+    <group rotation={[0, Math.atan2(-item.casePosition[0], -item.casePosition[2]), 0]}>
+      <mesh position={[0, 0.72, 0.64]}
+        onClick={(event) => { event.stopPropagation(); onSelect(item.id); }}
+        onPointerOver={(event) => { event.stopPropagation(); document.body.style.cursor = "pointer"; }}
+        onPointerOut={() => { document.body.style.cursor = ""; }}
+      >
+        <planeGeometry args={[0.68, 0.255]} />
+        <meshBasicMaterial map={texture} />
+      </mesh>
+    </group>
+  );
+}
+
+function DisplayObject({ item, index, featured, xray, onSelect, loadModel }: { item: TreasuryObject; index: number; featured: boolean; xray: boolean; onSelect: Props["onFeature"]; loadModel: boolean }) {
   return (
     <group position={[item.casePosition[0], -0.57, item.casePosition[2]]}>
       <mesh position={[0, 0.5, 0]}><cylinderGeometry args={[0.57, 0.66, 1, 8]} /><meshStandardMaterial color="#38443b" roughness={0.8} /></mesh>
@@ -407,11 +448,16 @@ function DisplayObject({ item, featured, xray, onSelect, loadModel }: { item: Tr
           <mesh position={[0, 0.58, 0]}><boxGeometry args={[1.1, 1.25, 1.1]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} /></mesh>
         </group>
       </Suspense>}
-      <mesh position={[0, 1.72, 0]} raycast={() => null}><boxGeometry args={[1.3, 1.4, 1.3]} /><meshPhysicalMaterial color="#c8d3c4" transparent opacity={0.08} roughness={0.15} depthWrite={false} /></mesh>
+      <mesh position={[0, 1.72, 0]}
+        onClick={(event) => { event.stopPropagation(); onSelect(item.id); }}
+        onPointerOver={(event) => { event.stopPropagation(); document.body.style.cursor = "pointer"; }}
+        onPointerOut={() => { document.body.style.cursor = ""; }}
+      ><boxGeometry args={[1.3, 1.4, 1.3]} /><meshPhysicalMaterial color="#c8d3c4" transparent opacity={0.08} roughness={0.15} depthWrite={false} /></mesh>
       <mesh position={[0, 2.44, 0]}><boxGeometry args={[1.34, 0.045, 1.34]} /><meshStandardMaterial color="#81765e" metalness={0.75} roughness={0.35} /></mesh>
       {[-0.63, 0.63].flatMap((x) => [-0.63, 0.63].map((z) => (
         <mesh key={`${x}-${z}`} position={[x, 1.73, z]}><boxGeometry args={[0.025, 1.4, 0.025]} /><meshStandardMaterial color="#81765e" metalness={0.7} roughness={0.4} /></mesh>
       )))}
+      <CasePlaque item={item} index={index} onSelect={onSelect} />
       <pointLight position={[0, 2.35, 0.4]} intensity={4} distance={3.5} color="#ffead0" />
     </group>
   );
@@ -466,11 +512,14 @@ const Treasury = memo(function Treasury({ featured, xray, onFeature, loadModels 
         const angle = i * Math.PI * 2 / 16;
         return (
           <group key={i} position={[Math.sin(angle) * 9.2, -0.64, Math.cos(angle) * 9.2]} rotation={[0, angle, 0]}>
+            <mesh position={[1.8, 2.25, 0.28]}><planeGeometry args={[3.15, 4.3]} /><meshStandardMaterial color="#1a2520" roughness={0.86} side={THREE.DoubleSide} /></mesh>
+            <mesh position={[1.8, 0.34, -0.02]}><boxGeometry args={[3.25, 0.12, 0.16]} /><meshStandardMaterial color="#565e4d" roughness={0.72} /></mesh>
+            <mesh position={[1.8, 4.28, -0.02]}><boxGeometry args={[3.25, 0.13, 0.16]} /><meshStandardMaterial color="#565e4d" roughness={0.72} /></mesh>
             <mesh position={[0, 2.4, 0]}><boxGeometry args={[0.32, 4.8, 0.32]} /><meshStandardMaterial color="#3a453c" roughness={0.75} metalness={0.18} /></mesh>
             <mesh position={[0, 0.16, 0]}><boxGeometry args={[0.55, 0.32, 0.55]} /><meshStandardMaterial color="#50564a" roughness={0.75} /></mesh>
             <mesh position={[0, 4.75, 0]}><boxGeometry args={[0.55, 0.18, 0.55]} /><meshStandardMaterial color="#50564a" roughness={0.75} /></mesh>
             <mesh position={[0, 4.58, 0]}><boxGeometry args={[0.42, 0.035, 0.42]} /><meshStandardMaterial color="#81765e" metalness={0.75} roughness={0.4} /></mesh>
-            <mesh position={[1.8, 0, 0.12]}><tubeGeometry args={[archCurve, 36, 0.035, 6, false]} /><meshStandardMaterial color="#777562" roughness={0.65} metalness={0.3} /></mesh>
+            <mesh position={[1.8, 0, -0.02]}><tubeGeometry args={[archCurve, 36, 0.085, 8, false]} /><meshStandardMaterial color="#777562" roughness={0.65} metalness={0.3} /></mesh>
           </group>
         );
       })}
@@ -492,7 +541,7 @@ const Treasury = memo(function Treasury({ featured, xray, onFeature, loadModels 
         <meshStandardMaterial color="#99865f" metalness={0.8} roughness={0.32} />
       </mesh>
       <DaisMarkings />
-      {treasuryObjects.map((item) => <DisplayObject key={item.id} item={item} featured={featured?.id === item.id} xray={xray} onSelect={onFeature} loadModel={loadModels} />)}
+      {treasuryObjects.map((item, index) => <DisplayObject key={item.id} item={item} index={index} featured={featured?.id === item.id} xray={xray} onSelect={onFeature} loadModel={loadModels} />)}
     </group>
   );
 });

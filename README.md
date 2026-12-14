@@ -4,7 +4,7 @@ An interactive 3D treasury of a crystal skull and ten decorative objects. Built 
 
 **[Explore the live vault](https://vault-eight-ochre.vercel.app/)**
 
-
+Drag to orbit and scroll or pinch to zoom. Select a display case, use the collection or object arrows to change exhibits, and open Explore details to inspect. The viewing instruments provide lighting, anatomy, a tour and wireframe; Anatomy starts in motion and can be adjusted or restored. Reduced-motion preferences disable autoplay. Anatomy uses open clipped bands rather than true disassembly.
 
 ## Model credits
 
